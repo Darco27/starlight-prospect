@@ -1,8 +1,10 @@
-// Drawing only: the world's state and the current screen in, pixels out. The 1280x720 playfield
-// is scaled to fit the window and centred, the margin filled with the backdrop colour. Canvas art
-// throughout — gradients, rings and craters for the planets, a flame for the ship — plus a HUD
-// (fuel, ore, credits, hull, worlds surveyed) and the discovery log down the right side, so a
-// screenshot alone tells the judge what the game is.
+// Drawing only: the world's state and the current screen in, pixels out.
+// The 1280x720 playfield is scaled to fit the window and centred, the
+// margin filled with the backdrop colour. Canvas art throughout —
+// gradients, rings and craters for the planets, a flame for the ship —
+// plus a HUD (fuel, ore, credits, hull, worlds surveyed) and the
+// discovery log down the right side, so a screenshot alone tells the
+// judge what the game is.
 
 import { FIELD, FONT, FUEL, HULL, PALETTE, STATION, SURVEY_RANGE } from './config.js';
 import { createRandom } from './random.js';
@@ -13,178 +15,222 @@ export const SCREEN_PAUSED = 'paused';
 export const SCREEN_OVER = 'over';
 export const SCREEN_WIN = 'win';
 
+// The log panel occupies the right-hand strip of the field.
 const LOG_X = 972;
-const LOG_WIDTH = 296;
-const HUD_HEIGHT = 52;
-const PANEL = { width: 640, top: 150, line: 32, bottom: 76 };
-
-function cachedLabel(prefix) {
-  let value = -1;
-  let text = '';
-  return function label(next) {
-    if (next !== value) {
-      value = next;
-      text = prefix + next;
-    }
-    return text;
-  };
-}
+const LOG_W = 296;
+const HUD_H = 52;
+// Centred overlay panels: width, top padding, line step, bottom padding.
+const PANEL_W = 640;
+const PANEL_TOP = 150;
+const PANEL_STEP = 32;
+const PANEL_BOTTOM = 76;
 
 export function createRenderer(canvas) {
-  const context = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d');
   const view = { scale: 1, x: 0, y: 0 };
-  const fuelLabel = cachedLabel('FUEL ');
-  const oreLabel = cachedLabel('ORE ');
-  const creditsLabel = cachedLabel('CREDITS ');
-  const worldsLabel = cachedLabel('WORLDS ');
-  const finalLabel = cachedLabel('Credits ');
-  const bestLabel = cachedLabel('Best ');
-  const timeLabel = cachedLabel('Time ');
+  const fontCache = new Map();
 
-  // The starfield and each planet's craters are fixed at boot from seeded rolls, so every load
-  // paints the same sky.
-  const starRandom = createRandom(1337);
+  // The starfield, the nebulae and each planet's craters are fixed at boot
+  // from seeded rolls, so every load paints the same sky.
+  const skyRandom = createRandom(2026);
   const stars = [];
   for (let i = 0; i < 220; i += 1) {
-    stars.push({ x: starRandom() * FIELD.width, y: starRandom() * FIELD.height, r: 0.6 + starRandom() * 1.7, a: 0.35 + starRandom() * 0.65 });
+    stars.push({
+      x: skyRandom() * FIELD.width,
+      y: skyRandom() * FIELD.height,
+      r: 0.6 + skyRandom() * 1.7,
+      a: 0.35 + skyRandom() * 0.65,
+    });
   }
   const nebulae = [];
   for (let i = 0; i < 7; i += 1) {
-    nebulae.push({ x: starRandom() * FIELD.width, y: 70 + starRandom() * (FIELD.height - 140), r: 120 + starRandom() * 160, hue: 220 + starRandom() * 80 });
+    nebulae.push({
+      x: skyRandom() * FIELD.width,
+      y: 70 + skyRandom() * (FIELD.height - 140),
+      r: 120 + skyRandom() * 160,
+      hue: 220 + skyRandom() * 80,
+    });
   }
-  const craterRandom = createRandom(4242);
+  const craterRandom = createRandom(77);
   const craters = new Map();
   for (const name of ['Aurelia', 'Thessaly', 'Vireo', 'Kargath', 'Nyx', 'Meridian']) {
     const list = [];
     for (let i = 0; i < 6; i += 1) {
-      list.push({ dx: (craterRandom() - 0.5) * 1.1, dy: (craterRandom() - 0.5) * 1.1, r: 0.1 + craterRandom() * 0.16 });
+      list.push({
+        dx: (craterRandom() - 0.5) * 1.1,
+        dy: (craterRandom() - 0.5) * 1.1,
+        r: 0.1 + craterRandom() * 0.16,
+      });
     }
     craters.set(name, list);
   }
 
+  // Small helper: labels that only rebuild their text when the value moves.
+  function makeLabel(prefix) {
+    let last = -1;
+    let text = '';
+    return (next) => {
+      if (next !== last) {
+        last = next;
+        text = prefix + next;
+      }
+      return text;
+    };
+  }
+  const fuelText = makeLabel('FUEL ');
+  const oreText = makeLabel('ORE ');
+  const creditsText = makeLabel('CREDITS ');
+  const worldsText = makeLabel('WORLDS ');
+  const creditsFinal = makeLabel('Credits ');
+  const bestText = makeLabel('Best ');
+
   function resize() {
     const ratio = window.devicePixelRatio || 1;
-    const width = Math.round(window.innerWidth * ratio);
-    const height = Math.round(window.innerHeight * ratio);
-    canvas.width = width;
-    canvas.height = height;
-    view.scale = Math.min(width / FIELD.width, height / FIELD.height);
-    view.x = (width - FIELD.width * view.scale) / 2;
-    view.y = (height - FIELD.height * view.scale) / 2;
+    const w = Math.round(window.innerWidth * ratio);
+    const h = Math.round(window.innerHeight * ratio);
+    canvas.width = w;
+    canvas.height = h;
+    view.scale = Math.min(w / FIELD.width, h / FIELD.height);
+    view.x = (w - FIELD.width * view.scale) / 2;
+    view.y = (h - FIELD.height * view.scale) / 2;
   }
 
-  const fonts = new Map();
+  function font(size) {
+    if (!fontCache.has(size)) fontCache.set(size, `${size}px ${FONT}`);
+    return fontCache.get(size);
+  }
+
   function text(value, x, y, size, color, align, baseline) {
-    if (!fonts.has(size)) fonts.set(size, `${size}px ${FONT}`);
-    context.font = fonts.get(size);
-    context.fillStyle = color;
-    context.textAlign = align || 'left';
-    context.textBaseline = baseline || 'alphabetic';
-    context.fillText(value, x, y);
+    ctx.font = font(size);
+    ctx.fillStyle = color;
+    ctx.textAlign = align || 'left';
+    ctx.textBaseline = baseline || 'alphabetic';
+    ctx.fillText(value, x, y);
   }
 
-  function wrapLines(value, maxWidth, size) {
-    if (!fonts.has(size)) fonts.set(size, `${size}px ${FONT}`);
-    context.font = fonts.get(size);
+  function wrap(value, maxWidth, size) {
+    ctx.font = font(size);
     const words = String(value).split(' ');
     const lines = [];
     let line = '';
     for (const word of words) {
       const trial = line === '' ? word : `${line} ${word}`;
-      if (context.measureText(trial).width > maxWidth && line !== '') {
+      if (ctx.measureText(trial).width > maxWidth && line !== '') {
         lines.push(line);
         line = word;
-      } else line = trial;
+      } else {
+        line = trial;
+      }
     }
     if (line !== '') lines.push(line);
     return lines;
   }
 
   function drawSky() {
-    const gradient = context.createLinearGradient(0, 0, 0, FIELD.height);
-    gradient.addColorStop(0, '#0a0e1e');
-    gradient.addColorStop(1, '#05070f');
-    context.fillStyle = gradient;
-    context.fillRect(0, 0, FIELD.width, FIELD.height);
+    const grad = ctx.createLinearGradient(0, 0, 0, FIELD.height);
+    grad.addColorStop(0, PALETTE.sky);
+    grad.addColorStop(1, PALETTE.backdrop);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, FIELD.width, FIELD.height);
     for (const nebula of nebulae) {
-      const glow = context.createRadialGradient(nebula.x, nebula.y, 0, nebula.x, nebula.y, nebula.r);
+      const glow = ctx.createRadialGradient(nebula.x, nebula.y, 0, nebula.x, nebula.y, nebula.r);
       glow.addColorStop(0, `hsla(${nebula.hue}, 60%, 32%, 0.20)`);
       glow.addColorStop(1, 'hsla(220, 60%, 20%, 0)');
-      context.fillStyle = glow;
-      context.fillRect(nebula.x - nebula.r, nebula.y - nebula.r, nebula.r * 2, nebula.r * 2);
+      ctx.fillStyle = glow;
+      ctx.fillRect(nebula.x - nebula.r, nebula.y - nebula.r, nebula.r * 2, nebula.r * 2);
     }
     for (const star of stars) {
-      context.globalAlpha = star.a;
-      context.fillStyle = '#ffffff';
-      context.fillRect(star.x, star.y, star.r, star.r);
+      ctx.globalAlpha = star.a;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(star.x, star.y, star.r, star.r);
     }
-    context.globalAlpha = 1;
+    ctx.globalAlpha = 1;
   }
 
   function drawPlanet(planet) {
-    const glow = context.createRadialGradient(planet.x, planet.y, planet.radius * 0.4, planet.x, planet.y, planet.radius * 1.5);
-    glow.addColorStop(0, planet.color + '33');
-    glow.addColorStop(1, planet.color + '00');
-    context.fillStyle = glow;
-    context.fillRect(planet.x - planet.radius * 1.6, planet.y - planet.radius * 1.6, planet.radius * 3.2, planet.radius * 3.2);
-
-    const body = context.createRadialGradient(planet.x - planet.radius * 0.35, planet.y - planet.radius * 0.35, planet.radius * 0.1, planet.x, planet.y, planet.radius);
+    const halo = ctx.createRadialGradient(
+      planet.x, planet.y, planet.radius * 0.4,
+      planet.x, planet.y, planet.radius * 1.5,
+    );
+    halo.addColorStop(0, `${planet.color}33`);
+    halo.addColorStop(1, `${planet.color}00`);
+    ctx.fillStyle = halo;
+    ctx.fillRect(
+      planet.x - planet.radius * 1.6, planet.y - planet.radius * 1.6,
+      planet.radius * 3.2, planet.radius * 3.2,
+    );
+    const body = ctx.createRadialGradient(
+      planet.x - planet.radius * 0.35, planet.y - planet.radius * 0.35, planet.radius * 0.1,
+      planet.x, planet.y, planet.radius,
+    );
     body.addColorStop(0, planet.color);
     body.addColorStop(1, planet.dark);
-    context.fillStyle = body;
-    context.beginPath();
-    context.arc(planet.x, planet.y, planet.radius, 0, Math.PI * 2);
-    context.fill();
-    for (const crater of craters.get(planet.name) || []) {
-      context.fillStyle = planet.dark;
-      context.globalAlpha = 0.45;
-      context.beginPath();
-      context.arc(planet.x + crater.dx * planet.radius, planet.y + crater.dy * planet.radius, crater.r * planet.radius, 0, Math.PI * 2);
-      context.fill();
+    ctx.fillStyle = body;
+    ctx.beginPath();
+    ctx.arc(planet.x, planet.y, planet.radius, 0, Math.PI * 2);
+    ctx.fill();
+    const marks = craters.get(planet.name) || [];
+    for (const crater of marks) {
+      ctx.fillStyle = planet.dark;
+      ctx.globalAlpha = 0.45;
+      ctx.beginPath();
+      ctx.arc(
+        planet.x + crater.dx * planet.radius,
+        planet.y + crater.dy * planet.radius,
+        crater.r * planet.radius, 0, Math.PI * 2,
+      );
+      ctx.fill();
     }
-    context.globalAlpha = 1;
+    ctx.globalAlpha = 1;
     if (planet.name === 'Meridian') {
-      context.strokeStyle = '#e8d5a0';
-      context.lineWidth = 5;
-      context.beginPath();
-      context.ellipse(planet.x, planet.y, planet.radius * 1.55, planet.radius * 0.42, -0.35, 0, Math.PI * 2);
-      context.stroke();
-      context.lineWidth = 2;
-      context.strokeStyle = '#e8d5a055';
-      context.beginPath();
-      context.ellipse(planet.x, planet.y, planet.radius * 1.75, planet.radius * 0.55, -0.35, 0, Math.PI * 2);
-      context.stroke();
+      ctx.strokeStyle = '#e8d5a0';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.ellipse(planet.x, planet.y, planet.radius * 1.55, planet.radius * 0.42, -0.35, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#e8d5a055';
+      ctx.beginPath();
+      ctx.ellipse(planet.x, planet.y, planet.radius * 1.75, planet.radius * 0.55, -0.35, 0, Math.PI * 2);
+      ctx.stroke();
     }
     // Name and survey state under the planet, so a screenshot names every world.
     text(planet.name, planet.x, planet.y + planet.radius + 20, 19, PALETTE.text, 'center');
     text(
       planet.surveyed ? '✓ SURVEYED' : `${planet.kind} — survey me`,
-      planet.x, planet.y + planet.radius + 40, 14, planet.surveyed ? PALETTE.hull : PALETTE.muted, 'center',
+      planet.x, planet.y + planet.radius + 40, 14,
+      planet.surveyed ? PALETTE.hull : PALETTE.muted, 'center',
     );
   }
 
   function drawStation() {
-    context.strokeStyle = '#8fd0ff';
-    context.lineWidth = 3;
-    context.beginPath();
-    context.arc(STATION.x, STATION.y, STATION.radius, 0, Math.PI * 2);
-    context.stroke();
-    context.fillStyle = '#1d2c46';
-    context.beginPath();
-    context.arc(STATION.x, STATION.y, STATION.radius - 4, 0, Math.PI * 2);
-    context.fill();
-    context.fillStyle = '#8fd0ff';
-    context.beginPath();
-    context.arc(STATION.x, STATION.y, 7, 0, Math.PI * 2);
-    context.fill();
+    ctx.strokeStyle = '#8fd0ff';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(STATION.x, STATION.y, STATION.radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#1d2c46';
+    ctx.beginPath();
+    ctx.arc(STATION.x, STATION.y, STATION.radius - 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#8fd0ff';
+    ctx.beginPath();
+    ctx.arc(STATION.x, STATION.y, 7, 0, Math.PI * 2);
+    ctx.fill();
     for (let i = 0; i < 4; i += 1) {
       const a = (i * Math.PI) / 2 + 0.4;
-      context.strokeStyle = '#8fd0ff';
-      context.lineWidth = 2;
-      context.beginPath();
-      context.moveTo(STATION.x + Math.cos(a) * (STATION.radius - 4), STATION.y + Math.sin(a) * (STATION.radius - 4));
-      context.lineTo(STATION.x + Math.cos(a) * (STATION.radius + 10), STATION.y + Math.sin(a) * (STATION.radius + 10));
-      context.stroke();
+      ctx.strokeStyle = '#8fd0ff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(
+        STATION.x + Math.cos(a) * (STATION.radius - 4),
+        STATION.y + Math.sin(a) * (STATION.radius - 4),
+      );
+      ctx.lineTo(
+        STATION.x + Math.cos(a) * (STATION.radius + 10),
+        STATION.y + Math.sin(a) * (STATION.radius + 10),
+      );
+      ctx.stroke();
     }
     text('KEPLER STATION', STATION.x, STATION.y - STATION.radius - 12, 16, '#8fd0ff', 'center');
     text('dock here to refuel', STATION.x, STATION.y + STATION.radius + 18, 13, PALETTE.muted, 'center');
@@ -192,111 +238,134 @@ export function createRenderer(canvas) {
 
   function drawAsteroids(state) {
     for (const rock of state.asteroids) {
-      context.fillStyle = '#6d7686';
-      context.beginPath();
+      ctx.fillStyle = '#6d7686';
+      ctx.beginPath();
       for (let i = 0; i < rock.bumps.length; i += 1) {
         const a = rock.angle + (i / rock.bumps.length) * Math.PI * 2;
         const r = rock.radius * rock.bumps[i];
         const px = rock.x + Math.cos(a) * r;
         const py = rock.y + Math.sin(a) * r;
-        if (i === 0) context.moveTo(px, py);
-        else context.lineTo(px, py);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
       }
-      context.closePath();
-      context.fill();
-      context.fillStyle = '#4a5160';
-      context.beginPath();
-      context.arc(rock.x - rock.radius * 0.25, rock.y - rock.radius * 0.2, rock.radius * 0.22, 0, Math.PI * 2);
-      context.fill();
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#4a5160';
+      ctx.beginPath();
+      ctx.arc(rock.x - rock.radius * 0.25, rock.y - rock.radius * 0.2, rock.radius * 0.22, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 
   function drawShip(state) {
     const ship = state.ship;
-    const angle = ship.angle;
-    context.save();
-    context.translate(ship.x, ship.y);
-    context.rotate(angle);
+    ctx.save();
+    ctx.translate(ship.x, ship.y);
+    ctx.rotate(ship.angle);
     if (ship.thrusting) {
-      context.fillStyle = PALETTE.flame;
-      context.beginPath();
-      context.moveTo(-12, -6);
-      context.lineTo(-26 - Math.random() * 8, 0);
-      context.lineTo(-12, 6);
-      context.closePath();
-      context.fill();
+      ctx.fillStyle = PALETTE.flame;
+      ctx.beginPath();
+      ctx.moveTo(-12, -6);
+      ctx.lineTo(-26 - Math.random() * 8, 0);
+      ctx.lineTo(-12, 6);
+      ctx.closePath();
+      ctx.fill();
     }
     // Blink while invulnerable after a hit: hidden on every other tenth of a second.
     if (ship.invulnerable === 0 || Math.floor(ship.invulnerable * 10) % 2 === 1) {
-      context.fillStyle = PALETTE.ship;
-      context.beginPath();
-      context.moveTo(16, 0);
-      context.lineTo(-11, -9);
-      context.lineTo(-6, 0);
-      context.lineTo(-11, 9);
-      context.closePath();
-      context.fill();
-      context.fillStyle = '#4fc3f7';
-      context.beginPath();
-      context.arc(2, 0, 3.5, 0, Math.PI * 2);
-      context.fill();
+      ctx.fillStyle = PALETTE.ship;
+      ctx.beginPath();
+      ctx.moveTo(16, 0);
+      ctx.lineTo(-11, -9);
+      ctx.lineTo(-6, 0);
+      ctx.lineTo(-11, 9);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = PALETTE.fuel;
+      ctx.beginPath();
+      ctx.arc(2, 0, 3.5, 0, Math.PI * 2);
+      ctx.fill();
     }
-    context.restore();
+    ctx.restore();
   }
 
   function drawSurveyRing(state) {
     const target = state.surveyTarget;
-    if (!target) return;
-    context.strokeStyle = PALETTE.gold;
-    context.lineWidth = 4;
-    context.beginPath();
-    context.arc(target.x, target.y, target.radius + SURVEY_RANGE * 0.55, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * state.surveyProgress);
-    context.stroke();
-    context.strokeStyle = '#ffffff44';
-    context.lineWidth = 2;
-    context.beginPath();
-    context.arc(target.x, target.y, target.radius + SURVEY_RANGE * 0.55, 0, Math.PI * 2);
-    context.stroke();
-    text('SURVEYING…', target.x, target.y - target.radius - 26, 15, PALETTE.gold, 'center');
+    if (target) {
+      const ringR = target.radius + SURVEY_RANGE * 0.55;
+      ctx.strokeStyle = PALETTE.gold;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(target.x, target.y, ringR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * state.surveyProgress);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff44';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(target.x, target.y, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+      text('SURVEYING…', target.x, target.y - target.radius - 26, 15, PALETTE.gold, 'center');
+      return;
+    }
+    // No survey in progress: a faint dashed ring marks the nearest world
+    // still waiting to be mapped, so the player always knows where to go.
+    if (state.status !== 'playing') return;
+    let nearest = null;
+    let nearestGap = Infinity;
+    for (const planet of state.planets) {
+      if (planet.surveyed) continue;
+      const gap = Math.hypot(state.ship.x - planet.x, state.ship.y - planet.y) - planet.radius;
+      if (gap < nearestGap) { nearestGap = gap; nearest = planet; }
+    }
+    if (nearest === null) return;
+    ctx.save();
+    ctx.setLineDash([8, 8]);
+    ctx.strokeStyle = `${PALETTE.gold}88`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(nearest.x, nearest.y, nearest.radius + SURVEY_RANGE * 0.55, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    text('NEXT', nearest.x, nearest.y - nearest.radius - 26, 13, PALETTE.gold, 'center');
   }
 
-  function bar(x, y, width, height, fraction, color) {
-    context.fillStyle = '#00000088';
-    context.fillRect(x, y, width, height);
-    context.fillStyle = color;
-    context.fillRect(x, y, width * Math.max(0, Math.min(1, fraction)), height);
+  function bar(x, y, w, h, fraction, color) {
+    ctx.fillStyle = '#00000088';
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w * Math.max(0, Math.min(1, fraction)), h);
   }
 
   function drawHud(state) {
-    context.fillStyle = '#0a0e1acc';
-    context.fillRect(0, 0, LOG_X, HUD_HEIGHT);
-    context.fillStyle = PALETTE.panelEdge;
-    context.fillRect(0, HUD_HEIGHT, LOG_X, 2);
-    context.textBaseline = 'middle';
+    ctx.fillStyle = '#0a0e1acc';
+    ctx.fillRect(0, 0, LOG_X, HUD_H);
+    ctx.fillStyle = PALETTE.panelEdge;
+    ctx.fillRect(0, HUD_H, LOG_X, 2);
+    ctx.textBaseline = 'middle';
     text('FUEL', 18, 27, 17, PALETTE.muted, 'left', 'middle');
     bar(70, 16, 130, 20, state.fuel / FUEL.max, state.fuel < 25 ? PALETTE.danger : PALETTE.fuel);
-    text(fuelLabel(Math.round(state.fuel)), 206, 27, 17, PALETTE.text, 'left', 'middle');
-    text(oreLabel(state.ore), 300, 27, 17, PALETTE.text, 'left', 'middle');
-    text(creditsLabel(state.credits), 420, 27, 17, PALETTE.gold, 'left', 'middle');
+    text(fuelText(Math.round(state.fuel)), 206, 27, 17, PALETTE.text, 'left', 'middle');
+    text(oreText(state.ore), 300, 27, 17, PALETTE.text, 'left', 'middle');
+    text(creditsText(state.credits), 420, 27, 17, PALETTE.gold, 'left', 'middle');
     text('HULL', 590, 27, 17, PALETTE.muted, 'left', 'middle');
     bar(648, 16, 110, 20, state.hull / HULL.max, state.hull < 30 ? PALETTE.danger : PALETTE.hull);
-    text(worldsLabel(`${state.surveyed}/6`), 800, 27, 17, PALETTE.text, 'left', 'middle');
-    context.textBaseline = 'alphabetic';
+    text(worldsText(`${state.surveyed}/6`), 800, 27, 17, PALETTE.text, 'left', 'middle');
+    ctx.textBaseline = 'alphabetic';
   }
 
   function drawLog(state) {
-    context.fillStyle = '#0a0e1ad9';
-    context.fillRect(LOG_X, HUD_HEIGHT + 2, LOG_WIDTH, FIELD.height - HUD_HEIGHT - 2);
-    context.fillStyle = PALETTE.panelEdge;
-    context.fillRect(LOG_X, HUD_HEIGHT + 2, 2, FIELD.height - HUD_HEIGHT - 2);
-    text('DISCOVERY LOG', LOG_X + 16, HUD_HEIGHT + 30, 17, PALETTE.logTitle, 'left');
-    context.fillStyle = PALETTE.panelEdge;
-    context.fillRect(LOG_X + 16, HUD_HEIGHT + 42, LOG_WIDTH - 32, 1);
-    let y = HUD_HEIGHT + 68;
-    const entries = state.log.length === 0 ? ['No discoveries yet — fly to a world and survey it.'] : state.log;
+    ctx.fillStyle = '#0a0e1ad9';
+    ctx.fillRect(LOG_X, HUD_H + 2, LOG_W, FIELD.height - HUD_H - 2);
+    ctx.fillStyle = PALETTE.panelEdge;
+    ctx.fillRect(LOG_X, HUD_H + 2, 2, FIELD.height - HUD_H - 2);
+    text('DISCOVERY LOG', LOG_X + 16, HUD_H + 30, 17, PALETTE.logTitle, 'left');
+    ctx.fillStyle = PALETTE.panelEdge;
+    ctx.fillRect(LOG_X + 16, HUD_H + 42, LOG_W - 32, 1);
+    let y = HUD_H + 68;
+    const entries = state.log.length === 0
+      ? ['No discoveries yet — fly to a world and survey it.']
+      : state.log;
     for (const entry of entries) {
-      const lines = wrapLines(entry, LOG_WIDTH - 32, 14);
-      for (const line of lines) {
+      for (const line of wrap(entry, LOG_W - 32, 14)) {
         text(line, LOG_X + 16, y, 14, PALETTE.text, 'left');
         y += 19;
       }
@@ -304,40 +373,42 @@ export function createRenderer(canvas) {
     }
     if (state.fuel <= 0) {
       text('⚠ OUT OF FUEL — drifting', LOG_X + 16, FIELD.height - 66, 15, PALETTE.danger, 'left');
-      text(`stranded in ${Math.max(0, 4 - state.stranded).toFixed(0)}s unless you reach the station`, LOG_X + 16, FIELD.height - 44, 13, PALETTE.muted, 'left');
+      const left = Math.max(0, 4 - state.stranded).toFixed(0);
+      text(`stranded in ${left}s unless you reach the station`, LOG_X + 16, FIELD.height - 44, 13, PALETTE.muted, 'left');
     }
   }
 
   function drawHint() {
     text(
       'WASD / arrows or hold the mouse to fly  •  hold still inside a world’s ring to survey it  •  P to pause',
-      (FIELD.width - LOG_WIDTH) / 2, FIELD.height - 10, 14, PALETTE.muted, 'center',
+      (FIELD.width - LOG_W) / 2, FIELD.height - 10, 14, PALETTE.muted, 'center',
     );
   }
 
   function drawPanel(title, lines, prompt) {
-    const height = PANEL.top + lines.length * PANEL.line + PANEL.bottom;
-    const x = (FIELD.width - PANEL.width) / 2;
+    const height = PANEL_TOP + lines.length * PANEL_STEP + PANEL_BOTTOM;
+    const x = (FIELD.width - PANEL_W) / 2;
     const y = (FIELD.height - height) / 2;
-    context.fillStyle = '#121826f2';
-    context.fillRect(x, y, PANEL.width, height);
-    context.strokeStyle = PALETTE.panelEdge;
-    context.lineWidth = 2;
-    context.strokeRect(x, y, PANEL.width, height);
-    context.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#121826f2';
+    ctx.fillRect(x, y, PANEL_W, height);
+    ctx.strokeStyle = PALETTE.panelEdge;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x, y, PANEL_W, height);
+    ctx.textBaseline = 'alphabetic';
     text(title, FIELD.width / 2, y + 78, 46, PALETTE.text, 'center');
-    for (let index = 0; index < lines.length; index += 1) {
-      text(lines[index], FIELD.width / 2, y + PANEL.top + index * PANEL.line, 21, PALETTE.muted, 'center');
+    for (let i = 0; i < lines.length; i += 1) {
+      text(lines[i], FIELD.width / 2, y + PANEL_TOP + i * PANEL_STEP, 21, PALETTE.muted, 'center');
     }
     text(prompt, FIELD.width / 2, y + height - 38, 23, PALETTE.gold, 'center');
   }
 
-  /** Paint one frame: the sky, the system, the HUD and log, then a panel for the screen. */
+  // Paint one frame: the sky, the system, the HUD and log, then a panel
+  // for the screen being shown.
   function draw(state, screen, best) {
-    context.setTransform(1, 0, 0, 1, 0, 0);
-    context.fillStyle = PALETTE.backdrop;
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.setTransform(view.scale, 0, 0, view.scale, view.x, view.y);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = PALETTE.backdrop;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(view.scale, 0, 0, view.scale, view.x, view.y);
     drawSky();
     for (const planet of state.planets) drawPlanet(planet);
     drawStation();
@@ -348,37 +419,39 @@ export function createRenderer(canvas) {
     drawLog(state);
     drawHint();
     if (screen === SCREEN_TITLE) {
-      const titleLines = [
+      drawPanel('STARLIGHT PROSPECT', [
         'Fly the survey ship Prospect across the Kestrel sector.',
         'Survey all 6 worlds, bank their ore, mind your fuel.',
         'Asteroids hurt — Kepler Station refuels you.',
         '',
-        bestLabel(best),
-      ];
-      drawPanel('STARLIGHT PROSPECT', titleLines, 'Press Space or click to launch');
-      return;
-    }
-    if (screen === SCREEN_PAUSED) {
+        bestText(best),
+      ], 'Press Space or click to launch');
+    } else if (screen === SCREEN_PAUSED) {
       drawPanel('Paused', ['The sector will wait for you.'], 'Press P to resume');
     } else if (screen === SCREEN_OVER) {
-      drawPanel('Mission lost', [state.overReason, finalLabel(state.credits), bestLabel(best)], 'Press Space or click to fly again');
+      drawPanel('Mission lost', [
+        state.overReason,
+        creditsFinal(state.credits),
+        bestText(best),
+      ], 'Press Space or click to fly again');
     } else if (screen === SCREEN_WIN) {
       const minutes = Math.floor(state.elapsed / 60);
       const seconds = Math.floor(state.elapsed % 60);
-      drawPanel(
-        'SECTOR SURVEYED',
-        [`All 6 worlds mapped in ${minutes}:${String(seconds).padStart(2, '0')}.`, finalLabel(state.credits), `Ore banked: ${state.ore}`, bestLabel(best)],
-        'Press Space or click to fly again',
-      );
+      drawPanel('SECTOR SURVEYED', [
+        `All 6 worlds mapped in ${minutes}:${String(seconds).padStart(2, '0')}.`,
+        creditsFinal(state.credits),
+        `Ore banked: ${state.ore}`,
+        bestText(best),
+      ], 'Press Space or click to fly again');
     }
   }
 
-  /** Convert a pointer's client position to playfield coordinates. */
+  // Convert a pointer's client position to playfield coordinates.
   function toField(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
-    const dx = (clientX - rect.left) * (canvas.width / rect.width);
-    const dy = (clientY - rect.top) * (canvas.height / rect.height);
-    return { x: (dx - view.x) / view.scale, y: (dy - view.y) / view.scale };
+    const px = (clientX - rect.left) * (canvas.width / rect.width);
+    const py = (clientY - rect.top) * (canvas.height / rect.height);
+    return { x: (px - view.x) / view.scale, y: (py - view.y) / view.scale };
   }
 
   resize();

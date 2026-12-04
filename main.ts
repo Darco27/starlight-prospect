@@ -1,19 +1,27 @@
-// Starlight Prospect — the entry program for make.fun's "Make the best space
-// exploration game" bounty (best-space-exploration-game-20261204-1200).
+// Starlight Prospect — a space exploration game for make.fun's "Make the
+// best space exploration game" bounty. Fly the survey ship Prospect
+// across the Kestrel sector, hold still inside a world's gold ring to
+// survey it, bank its ore for credits, and mind your fuel: thrusting
+// drains the tank, Kepler Station refuels you, and running dry far from
+// the station strands you. Eight asteroids drift the sector and cost
+// hull on contact. Map all six worlds to win. The game itself is the
+// static files in game/ (plain HTML and ES modules, no libraries, no
+// network); this program just hands them in with the screenshots and
+// the dossier the judge reads.
 //
-// The game itself is this directory's game/ folder: plain static files a desktop
-// browser loads offline (game/index.html and its ES modules, no library, no
-// network request). Fly the survey ship Prospect across the Kestrel sector,
-// survey all six named worlds by holding inside each world's gold ring, bank
-// their ore for credits, dodge the drifting asteroids, and dock at Kepler
-// Station before the fuel runs out. Title, play, paused, game-over and win
-// screens, synthesized WebAudio blips, and a best-credits total in localStorage.
-//
-// What this program hands in: it copies game/ and screenshots/ from beside
-// this file to /output and writes /output/dossier.json, the summary the judge
-// reads, with the vendored make.fun library (vendor/makefun-game.ts, the kit's
-// copy, unchanged). Put your 3 or 4 PNG or JPEG screenshots in screenshots/
-// (the first by name is the cover) and run it.
+// Serve it locally with `node serve.ts`, then open http://localhost:8080.
+// Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
+//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+
+// A working best-game-01 entry (Node 22, standard library only): the game is this directory's
+// game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
+// modules, no library and no network request), and the program hands it in. It copies game/ and
+// screenshots/ from beside this file to /output and writes /output/dossier.json, the summary the
+// judge reads, with the vendored make.fun library. A starting point, not a winner: Block Dodger, a
+// plain 2D canvas game where a paddle dodges falling blocks and catches coins, with a title screen,
+// score, lives and levels, game over and restart, flat colours and no sound. Build your own game
+// (any genre, any library you vendor under game/, or none), put your 3 or 4 PNG or JPEG screenshots
+// in screenshots/ (the first by name is the cover) and run it.
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
@@ -56,13 +64,6 @@ try {
   // grader keeps a run's output from you, so a local run (above) is where you read this before you submit.
   console.error(refusalReport(out, 'game', caps, err));
   process.exitCode = 1;
-}
-
-// Handed in cleanly: say what went out, so a local run confirms the entry at a glance.
-if (process.exitCode !== 1) {
-  const gameFiles = readdirSync(join(out, 'game'), { recursive: true }).length;
-  const shotFiles = readdirSync(join(out, 'screenshots')).filter((name) => !name.startsWith('.')).length;
-  console.log(`Starlight Prospect: dossier written to ${join(out, 'dossier.json')} (${gameFiles} game entries, ${shotFiles} screenshots)`);
 }
 
 // ---- dossier refusals: this block is the same in every make.fun game and app kit's main.ts ----

@@ -1,25 +1,39 @@
-// Boot and the one loop: input is read every frame, the world advances in fixed 1/60 s steps
-// (several in a slow frame, none in a fast one), and the renderer paints what is there. The game
-// moves between five screens: title, play, paused, game over and sector surveyed.
+// Boot and the one loop: input is read every frame, the world advances
+// in fixed 1/60 s steps (several in a slow frame, none in a fast one),
+// and the renderer paints what is there. The game moves between five
+// screens: title, play, paused, game over and sector surveyed.
 //
-// ?seed=N fixes the star system's layout. ?shot=start|play|survey|end (with &seed=N) stages
-// that scene instead of running the loop, paints it twice and sets window.__shotReady for a
-// screenshot.
+// ?seed=N fixes the star system's layout. ?shot=start|play|survey|end
+// (with &seed=N) stages that scene instead of running the loop, paints
+// it twice and sets window.__shotReady for a screenshot.
+
 import { BEST_KEY, STEP } from './config.js';
 import { createRandom } from './random.js';
 import { createWorld, EVENT_HIT, EVENT_OVER, EVENT_SURVEY, EVENT_WIN } from './world.js';
 import { ACTION_CONFIRM, ACTION_PAUSE, createInput } from './input.js';
-import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE, SCREEN_WIN } from './render.js';
+import {
+  createRenderer,
+  SCREEN_OVER,
+  SCREEN_PAUSED,
+  SCREEN_PLAY,
+  SCREEN_TITLE,
+  SCREEN_WIN,
+} from './render.js';
 import { createSound } from './sound.js';
 import { stageShot } from './shots.js';
 
-/** The longest frame the loop catches up on; a longer stall (a hidden tab) is dropped, not replayed. */
+// The longest frame the loop catches up on; a longer stall (a hidden
+// tab) is dropped, not replayed.
 const MAX_FRAME = 0.25;
+// Steer toward the pointer only when it is this far from the ship.
+const POINTER_DEAD_ZONE = 30;
 
 const params = new URLSearchParams(window.location.search);
 const shot = params.get('shot');
 const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
-const seed = Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() * 4294967296);
+const seed = Number.isInteger(seedParam)
+  ? seedParam
+  : Math.floor(Math.random() * 4294967296);
 
 const canvas = document.getElementById('game');
 const status = document.getElementById('status');
@@ -39,7 +53,8 @@ function saveBest(value) {
   try {
     window.localStorage.setItem(BEST_KEY, String(value));
   } catch {
-    // Storage can be off (private windows): the best total then lasts this visit only.
+    // Storage can be off (private windows): the best total then lasts
+    // this visit only.
   }
 }
 
@@ -62,7 +77,8 @@ function runGame() {
   let accumulator = 0;
   let last = performance.now();
 
-  // Screen readers (and anyone watching the page's text) hear the screen changes and each event.
+  // Screen readers (and anyone watching the page's text) hear the screen
+  // changes and each event.
   function announce(message) {
     status.textContent = message;
   }
@@ -74,35 +90,44 @@ function runGame() {
     announce('Playing. Survey all 6 worlds. Watch your fuel.');
   }
 
-  function endGame(reason) {
-    screen = SCREEN_OVER;
+  function bankBest() {
     if (world.state.credits > best) {
       best = world.state.credits;
       saveBest(best);
     }
+  }
+
+  function endGame(reason) {
+    screen = SCREEN_OVER;
+    bankBest();
     sound.over();
     announce(`Mission lost. ${reason} Credits ${world.state.credits}. Best ${best}.`);
   }
 
   function winGame() {
     screen = SCREEN_WIN;
-    if (world.state.credits > best) {
-      best = world.state.credits;
-      saveBest(best);
-    }
+    bankBest();
     sound.win();
     announce(`Sector surveyed. Credits ${world.state.credits}. Best ${best}.`);
   }
 
   function handleActions() {
     const actions = input.takeActions();
-    if (actions & ACTION_CONFIRM && (screen === SCREEN_TITLE || screen === SCREEN_OVER || screen === SCREEN_WIN)) startGame();
-    else if (actions & ACTION_PAUSE && screen === SCREEN_PLAY) {
-      screen = SCREEN_PAUSED;
-      announce('Paused.');
-    } else if (actions & (ACTION_PAUSE | ACTION_CONFIRM) && screen === SCREEN_PAUSED) {
-      screen = SCREEN_PLAY;
-      announce('Playing.');
+    if (actions & ACTION_CONFIRM) {
+      if (screen === SCREEN_TITLE || screen === SCREEN_OVER || screen === SCREEN_WIN) {
+        startGame();
+      } else if (screen === SCREEN_PAUSED) {
+        screen = SCREEN_PLAY;
+        announce('Playing.');
+      }
+    } else if (actions & ACTION_PAUSE) {
+      if (screen === SCREEN_PLAY) {
+        screen = SCREEN_PAUSED;
+        announce('Paused.');
+      } else if (screen === SCREEN_PAUSED) {
+        screen = SCREEN_PLAY;
+        announce('Playing.');
+      }
     }
   }
 
@@ -110,14 +135,13 @@ function runGame() {
     const keys = input.vector();
     if (keys.x !== 0 || keys.y !== 0) return keys;
     const pointer = input.pointerClient();
-    if (pointer !== null) {
-      const target = renderer.toField(pointer.x, pointer.y);
-      const dx = target.x - world.state.ship.x;
-      const dy = target.y - world.state.ship.y;
-      const length = Math.sqrt(dx * dx + dy * dy);
-      if (length > 30) return { x: dx / length, y: dy / length };
-    }
-    return { x: 0, y: 0 };
+    if (pointer === null) return { x: 0, y: 0 };
+    const target = renderer.toField(pointer.x, pointer.y);
+    const dx = target.x - world.state.ship.x;
+    const dy = target.y - world.state.ship.y;
+    const length = Math.hypot(dx, dy);
+    if (length <= POINTER_DEAD_ZONE) return { x: 0, y: 0 };
+    return { x: dx / length, y: dy / length };
   }
 
   function step() {
@@ -153,7 +177,8 @@ function runGame() {
     renderer.draw(world.state, screen, best);
   }
 
-  // Leaving the tab pauses a running game rather than letting the ship drift unseen.
+  // Leaving the tab pauses a running game rather than letting the ship
+  // drift unseen.
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && screen === SCREEN_PLAY) {
       screen = SCREEN_PAUSED;
